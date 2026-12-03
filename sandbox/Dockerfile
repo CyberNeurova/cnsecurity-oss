@@ -10,13 +10,16 @@
 
 # --- Go-based recon tools ----------------------------------------------------
 FROM golang:1.26-bookworm AS go
+# Exact versions: a new release can need a newer Go than this image has.
 ENV GOBIN=/out CGO_ENABLED=0
-RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest \
- && go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest \
- && go install github.com/projectdiscovery/alterx/cmd/alterx@latest \
- && go install github.com/projectdiscovery/httpx/cmd/httpx@latest \
- && go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest \
- && go install github.com/ffuf/ffuf/v2@latest
+RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@v2.17.0 \
+ && go install github.com/projectdiscovery/dnsx/cmd/dnsx@v1.3.1 \
+ && go install github.com/projectdiscovery/alterx/cmd/alterx@v0.1.0 \
+ && go install github.com/projectdiscovery/httpx/cmd/httpx@v1.12.0 \
+ && go clean -cache \
+ && go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1 \
+ && go install github.com/ffuf/ffuf/v2@v2.3.0 \
+ && go clean -cache -modcache
 
 # --- Pinned downloads ----------------------------------------------------------
 # Every file is checked against the SHA-256 GitHub publishes for that release

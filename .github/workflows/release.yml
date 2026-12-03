@@ -74,6 +74,13 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
+      # The image is about 7 GB and its build needs several times that; GitHub's
+      # machine comes with large tools this job doesn't use.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/local/share/powershell
+          df -h / | tail -1
       - uses: actions/checkout@v5
       - uses: docker/login-action@v3
         with:
@@ -234,6 +241,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
+          # Not the sandbox's build logs, which can't be unpacked.
+          pattern: cnsecurity-*
           path: artifacts
           merge-multiple: true
       - uses: softprops/action-gh-release@v3
