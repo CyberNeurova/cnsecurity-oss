@@ -1,0 +1,73 @@
+[workspace]
+exclude = ["desktop"]
+members = [
+  "crates/cn_capabilities",
+  "crates/cn_cli",
+  "crates/cn_core",
+  "crates/cn_guest_agent",
+  "crates/cn_security",
+  "crates/cn_web",
+]
+resolver = "2"
+
+[workspace.package]
+authors = ["CyberNeurova"]
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+cn_capabilities = { path = "crates/cn_capabilities" }
+cn_core = { path = "crates/cn_core" }
+cn_security = { path = "crates/cn_security" }
+cn_web = { path = "crates/cn_web", default-features = false }
+
+# Only the shared versions cn_core uses (copied from the desktop workspace).
+anyhow = "1.0"
+async-trait = "0.1.89"
+base64 = "0.22"
+bytes = { version = "1.11.1", features = ["serde"] }
+chrono = { version = "0.4.38", features = ["serde"] }
+directories = "6.0"
+dirs = "6.0.0"
+env_logger = "0.10.0"
+futures = { version = "0.3", features = ["executor", "thread-pool"] }
+futures-util = { version = "0.3", default-features = false }
+globset = "0.4.18"
+hex = "0.4.3"
+libc = "0.2.81"
+log = { version = "0.4", features = ["serde", "std"] }
+once_cell = "1.20.2"
+rand = "0.8.2"
+regex = "1.11.1"
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "brotli", "charset", "gzip", "http2", "json", "macos-system-configuration", "multipart", "rustls-tls-native-roots-no-provider", "stream", "system-proxy"] }
+rmcp = { git = "https://github.com/warpdotdev/rmcp.git", rev = "c0f65dc441af7d714b9c453ac5e7ef641451abe3" }
+rustls = "0.23.39"
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+sha2 = "0.10"
+sysinfo = { version = "0.37.0", default-features = false, features = ["system", "multithread", "disk"] }
+tempfile = "3.8.0"
+thiserror = "2.0.17"
+tokio = "1.47.1"
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2.5.4"
+uuid = { version = "1.1.2", features = ["v4", "serde", "js"] }
+walkdir = "2"
+windows = { version = "0.62.2", features = ["Win32", "Win32_System", "Win32_System_Kernel", "Win32_System_Threading", "Wdk_System", "Wdk_System_SystemServices", "Win32_System_Com", "Win32_System_SecurityCenter", "Win32_System_SystemInformation", "Win32_System_Console"] }
+winreg = "0.55.0"
+
+[profile.release]
+debug = 1
+strip = "debuginfo"
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+[profile.dev.package]
+memchr.opt-level = 3
+tokio.opt-level = 1
+
+# The CLI's line editor with one fix: see vendor/rustyline/PATCHED.md.
+[patch.crates-io]
+rustyline = { path = "vendor/rustyline" }

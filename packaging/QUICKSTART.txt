@@ -1,0 +1,37 @@
+CN Security
+===========
+
+One executable. Terminal missions and a local web UI use the same engine.
+
+1. Open the local web UI:
+
+   ./cnsecurity serve                  (macOS/Linux)
+   cnsecurity.exe serve                (Windows)
+
+   It binds 127.0.0.1:7700 and opens your browser. `--no-open` prints the URL;
+   `--bind 127.0.0.1:PORT` changes it. It is single-user and only answers
+   pages on this computer.
+
+2. In the app, open Settings -> Models & keys and add your CyberNeurova API
+   key (or a key for Claude, OpenAI, DeepSeek and others). Keys are kept
+   encrypted in ~/.cnsecurity; no config file is needed.
+
+   (Optional, for terminal missions or a shared setup: a private
+   config.local.toml next to this executable or in ~/.cnsecurity/ may hold
+   [api] key = "sk-cnor-...". chmod 600 it; on Windows restrict its ACL.)
+
+3. Or run in the terminal:
+
+   ./cnsecurity mission --objective "Fix the failing test" --workdir ./run
+   ./cnsecurity mission --pack research-code --sandbox --objective "Review this repo" \\
+       --input ./checkout --workdir ./engagement
+
+The local sandbox is persistent: tools installed with apt/pip/go survive between
+jobs. Sessions run side by side (three at once by default). It ships
+subfinder, dnsx, httpx, nuclei, nmap, sqlmap, ffuf, gobuster, nikto, Go/Node/Ruby/Python and compilers.
+
+Requirements:
+- Docker Desktop / Docker Engine for the sandbox (security packs default to it).
+- Authorized testing only: every target must be in scope and approved.
+
+Docs: CONFIG.md (configuration), CLI.md (commands), SANDBOX.md (isolation).

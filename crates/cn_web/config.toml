@@ -1,0 +1,74 @@
+# CN Security web host configuration
+#
+# Loaded from $CN_CONFIG when set, else next to the binary, the working
+# directory, or crates/cn_web/config.toml. Environment variables override every
+# value. Unknown fields are errors, so a typo fails at startup.
+#
+# This tracked file stays keyless. Put the service key in config.local.toml
+# (gitignored, chmod 600), or use [api] key_env / [api] key_file.
+#
+# To use a different model: change the id below, or set the CN_MODEL / CN_PLAN_MODEL
+# env var. Model ids come from GET /v1/models on the inference gateway.
+
+[api]
+# Inference gateway base URL.  Override with CN_API_BASE.
+base = "https://openroute.cyberneurova.com"
+# Name of the env var holding the service key. Default: CN_API_KEY.
+# The preferred local form is [api] key in config.local.toml.
+# key_env = "CN_API_KEY"
+# Or a mounted secret file (trimmed). Prefer mode 0600; a loose mode is warned.
+# key_file = "/run/secrets/cn_api_key"
+
+[models]
+# People may add their own model keys (Settings → Models & keys). A company
+# edition whose models are all set on this server sets it false: no key
+# pages, the key API refuses, runs use only this server's models.
+# Override with CN_OWN_MODEL_KEYS=0.
+# own_keys = true
+
+# Model used for workers (FullAgent, security probing) and the reporter.
+# Override with CN_MODEL.
+worker = "cyberneurova/glm5.3"
+
+# Model used for the planner pass (ChatOnly, reasoning only, no tools).
+# Override with CN_PLAN_MODEL.
+planner = "cyberneurova/qwen3.8-flash"
+
+# Optional override. The host learns context_length / max_output_tokens from
+# {base}/v1/models at startup. Set this only if the gateway omits them (the
+# engine otherwise assumes 20K for an id it doesn't know).
+# [models.windows]
+# "cyberneurova/glm5.3" = 262144
+
+
+[server]
+# TCP address to listen on.  Override with CN_BIND. Loopback: nginx is in
+# front, and a sandbox must not reach the API through the Docker gateway.
+bind = "127.0.0.1:7700"
+
+# Runs going at once: on this host (everyone together), and for one person
+# across all their sessions (offensive, defensive and research alike). A run
+# over either limit is refused with a clear message, not queued.
+# Override with CN_MAX_RUNS / CN_MAX_RUNS_PER_USER.
+max_runs = 12
+max_runs_per_user = 3
+
+# Maximum concurrent sub-agents per job.  Override with CN_SUBCALL_PERMITS.
+subcall_permits = 5
+
+# Per-job time limit in seconds.  Override with CN_MAX_SCAN_SECS.
+max_scan_secs = 3600
+
+# Local app only: stop the sandbox container after this many seconds without a
+# run (it starts again in about a second). 0 = never.  Override with CN_SANDBOX_IDLE_SECS.
+sandbox_idle_secs = 900
+
+# Where the server keeps its own state: one workspace per job (jobs/<id>) and
+# the engine's files (engine/). Nothing is kept in a home folder. Relative to
+# this file; default "state". Override with CN_STATE_DIR.
+# state_dir = "state"
+
+[profiles]
+# Directory containing *.toml domain profile files.  Override with CN_PROFILES_DIR.
+# Relative paths are resolved from the binary directory, then CWD.
+dir = "profiles"

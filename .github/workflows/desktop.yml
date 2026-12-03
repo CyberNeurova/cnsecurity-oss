@@ -1,0 +1,175 @@
+name: desktop
+
+# The desktop app's installers. By hand: builds them and keeps them with the run,
+# publishing nothing. release.yml calls it for a tag.
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build for macOS
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: true
+      sandbox_pull:
+        type: string
+        default: ""
+      sandbox_rev:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          MACOS: ${{ inputs.macos }}
+        run: |
+          list='{"os":"windows-latest","target":"x86_64-pc-windows-msvc","bundles":"nsis","name":"windows-x86_64"},{"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","bundles":"deb,appimage","name":"linux-x86_64"}'
+          if [ "$MACOS" = "true" ]; then
+            list="$list,"'{"os":"macos-latest","target":"aarch64-apple-darwin","bundles":"app,dmg","name":"macos-aarch64"},{"os":"macos-latest","target":"x86_64-apple-darwin","bundles":"app,dmg","name":"macos-x86_64"}'
+          fi
+          echo "list=[$list]" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: desktop ${{ matrix.name }}
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.list) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils file
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the web UI
+        shell: bash
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          test -f ui/dist/index.html
+      # Signing is used only when its secrets exist.
+      - name: Apple signing
+        if: runner.os == 'macOS'
+        env:
+          C: ${{ secrets.APPLE_CERTIFICATE }}
+          P: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          I: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          A: ${{ secrets.APPLE_ID }}
+          W: ${{ secrets.APPLE_PASSWORD }}
+          T: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$C" ]; then
+            {
+              echo "APPLE_CERTIFICATE=$C"
+              echo "APPLE_CERTIFICATE_PASSWORD=$P"
+              echo "APPLE_SIGNING_IDENTITY=$I"
+              echo "APPLE_ID=$A"
+              echo "APPLE_PASSWORD=$W"
+              echo "APPLE_TEAM_ID=$T"
+            } >> "$GITHUB_ENV"
+          else
+            # Without this an app downloaded on an Apple-chip Mac is called damaged.
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "::warning::No Apple certificate: built without a developer signature."
+          fi
+      - name: Windows signing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          C: ${{ secrets.WINDOWS_CERTIFICATE }}
+          P: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:C) { Write-Host '::warning::No Windows certificate: the installer is not signed.'; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:C))
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:P -AsPlainText -Force)
+          Remove-Item $pfx
+          $sign = @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } }
+          $sign | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8 desktop/tauri.windows.conf.json
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version 2.9.4 --locked
+      - name: Build
+        working-directory: desktop
+        env:
+          CN_APPROVAL_PUBKEYS: ${{ vars.CN_APPROVAL_PUBKEYS }}
+          CN_SANDBOX_PULL: ${{ inputs.sandbox_pull }}
+          CN_SANDBOX_REV: ${{ inputs.sandbox_rev }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+      - name: Collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="desktop/target/${{ matrix.target }}/release/bundle"
+          n="cnsecurity-desktop-${{ matrix.name }}"
+          mkdir -p out
+          case "${{ runner.os }}" in
+            Windows) cp "$b"/nsis/*-setup.exe "out/$n-setup.exe" ;;
+            Linux)
+              cp "$b"/appimage/*.AppImage "out/$n.AppImage"
+              cp "$b"/deb/*.deb "out/$n.deb" ;;
+            macOS)
+              cp "$b"/dmg/*.dmg "out/$n.dmg"
+              tar -C "$b/macos" -czf "out/$n.app.tar.gz" "CN Security.app" ;;
+          esac
+          ls -la out
+      # It must start: the engine answers, then it is stopped.
+      - name: Starts (linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          chmod +x out/*.AppImage
+          CN_HOME="$RUNNER_TEMP/home" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a out/*.AppImage > app.log 2>&1 &
+          for i in $(seq 1 45); do curl -sf http://127.0.0.1:7700/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:7700/health || { cat app.log; exit 1; }
+      - name: Starts (macos)
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          CN_HOME="$RUNNER_TEMP/home" "desktop/target/${{ matrix.target }}/release/bundle/macos/CN Security.app/Contents/MacOS/cnsecurity-desktop" > app.log 2>&1 &
+          for i in $(seq 1 45); do curl -sf http://127.0.0.1:7700/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:7700/health || { cat app.log; exit 1; }
+      - name: Installs and starts (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CN_HOME = Join-Path $env:RUNNER_TEMP 'home'
+          $setup = (Get-Item out/*-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-Item "$env:LOCALAPPDATA\CN Security\cnsecurity-desktop.exe"
+          Start-Process $exe.FullName
+          $ok = $false
+          foreach ($i in 1..45) { try { Invoke-WebRequest http://127.0.0.1:7700/health -UseBasicParsing | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
+          if (-not $ok) { throw 'The installed app did not start.' }
+          if (-not (Test-Path "$env:LOCALAPPDATA\CN Security\uninstall.exe")) { throw 'No uninstaller: updates would refuse this install.' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cnsecurity-desktop-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error

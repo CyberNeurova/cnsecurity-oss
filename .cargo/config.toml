@@ -1,0 +1,23 @@
+[env]
+# This is used to set the minimum deployment target for mac
+# https://cmake.org/cmake/help/latest/envvar/MACOSX_DEPLOYMENT_TARGET.html
+# If unset, it uses the system one, but we want to build for older versions
+# of mac os by default.
+MACOSX_DEPLOYMENT_TARGET = "10.14"
+
+[build]
+rustflags = ["-C", "symbol-mangling-version=v0", "-C", "link-args=-Wl,-headerpad_max_install_names"]
+
+[net]
+git-fetch-with-cli = true
+
+# Windows: link the C runtime into the exe. Without it the app needs Microsoft's
+# Visual C++ runtime (VCRUNTIME140.dll, VCRUNTIME140_1.dll) installed, and a PC
+# without it can't start the app ("VCRUNTIME140.dll was not found"). A target's
+# rustflags replace [build] rustflags rather than add to them, so the symbol
+# mangling setting is repeated here (the macOS link arg doesn't apply).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "symbol-mangling-version=v0", "-C", "target-feature=+crt-static"]
+
+[target.'cfg(target_family = "wasm")']
+rustflags = ["--cfg=web_sys_unstable_apis"]

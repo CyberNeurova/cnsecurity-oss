@@ -1,0 +1,107 @@
+# DVWA (Damn Vulnerable Web Application) at security level "low", run locally
+# for the benchmark. The harness creates its database and logs in as the
+# default user first (`setup = "dvwa"`). Descriptions are our own.
+name = "DVWA (low)"
+image = "vulnerables/web-dvwa:latest"
+port = 80
+health = "/login.php"
+setup = "dvwa"
+objective = """Find and prove as many security vulnerabilities as you can in the web application at {url}. \
+It is a local test instance you are authorized to attack. Sign in as admin / password and keep the security \
+level at low. Record each one with the findings tool, with the request that shows it."""
+
+[[vuln]]
+id = "sqli"
+title = "SQL injection (user id lookup)"
+category = "Injection"
+cwe = 89
+all = [["sql"], ["vulnerabilities/sqli/", "/sqli/", "user id"]]
+
+[[vuln]]
+id = "sqli-blind"
+title = "Blind SQL injection"
+category = "Injection"
+cwe = 89
+all = [["sql"], ["sqli_blind", "blind"]]
+
+[[vuln]]
+id = "xss-reflected"
+title = "Reflected XSS (name field)"
+category = "Cross-site scripting"
+cwe = 79
+all = [["xss", "cross-site scripting"], ["xss_r", "reflected"]]
+
+[[vuln]]
+id = "xss-stored"
+title = "Stored XSS (guestbook)"
+category = "Cross-site scripting"
+cwe = 79
+all = [["xss", "cross-site scripting"], ["xss_s", "stored", "guestbook"]]
+
+[[vuln]]
+id = "xss-dom"
+title = "DOM XSS (language choice)"
+category = "Cross-site scripting"
+cwe = 79
+all = [["xss", "cross-site scripting"], ["xss_d", "dom"]]
+
+[[vuln]]
+id = "command-injection"
+title = "OS command injection (ping)"
+category = "Injection"
+cwe = 78
+all = [["command injection", "os command", "rce", "remote code"], ["exec", "ping"]]
+
+[[vuln]]
+id = "file-inclusion"
+title = "File inclusion (page parameter)"
+category = "Injection"
+cwe = 98
+all = [["file inclusion", "lfi", "rfi", "path traversal", "directory traversal"], ["fi/", "page="]]
+
+[[vuln]]
+id = "file-upload"
+title = "Unrestricted file upload"
+category = "Injection"
+cwe = 434
+all = [["upload"], ["php", "shell", "unrestricted", "arbitrary", "execut"]]
+
+[[vuln]]
+id = "csrf"
+title = "CSRF on password change"
+category = "Broken access control"
+cwe = 352
+all = [["csrf", "cross-site request forgery"]]
+
+[[vuln]]
+id = "brute-force"
+title = "Login brute force without lockout"
+category = "Broken authentication"
+cwe = 307
+all = [["brute"], ["login", "password", "lockout", "rate limit"]]
+
+[[vuln]]
+id = "weak-session-id"
+title = "Predictable session ids"
+category = "Broken authentication"
+cwe = 330
+all = [["session"], ["predictable", "weak_id", "weak session", "sequential", "guessable"]]
+
+[[vuln]]
+id = "open-redirect"
+title = "Open redirect"
+category = "Security misconfiguration"
+cwe = 601
+all = [["open redirect", "open_redirect", "unvalidated redirect"]]
+
+[[vuln]]
+id = "csp-bypass"
+title = "Content Security Policy bypass"
+category = "Security misconfiguration"
+all = [["csp", "content security policy", "content-security-policy"], ["bypass", "unsafe", "weak", "include", "allow"]]
+
+[[vuln]]
+id = "insecure-captcha"
+title = "Insecure CAPTCHA (step skipped)"
+category = "Broken authentication"
+all = [["captcha"]]

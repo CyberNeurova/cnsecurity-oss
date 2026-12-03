@@ -1,0 +1,131 @@
+[package]
+name = "cn_core"
+version = "0.1.0"
+edition = "2021"
+authors.workspace = true
+license.workspace = true
+publish = false
+description = "The engine: model clients, the agent loop, tools, sandbox and permissions. No screens."
+
+# Opt-in features. `eval` exposes the L0 measurement harness's live runner
+# (`eval::run_case`/`run_suite`) to non-test callers (a future CLI/example); the
+# harness types, checks and aggregation are always available. The runner is also
+# compiled under `cfg(test)` so the live `live_eval_suite` test can drive it.
+[features]
+eval = []
+
+[dependencies]
+# serialization
+serde.workspace = true
+serde_json.workspace = true
+# async + http
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "time", "sync", "io-util", "net"] }
+tokio-util.workspace = true
+# MCP (Model Context Protocol) client — connect to external tool servers over
+# stdio and expose their tools to the agent loop. Client role + child-process
+# transport only (no server, no schemars).
+# NOTE: no `default-features = false` here. It was present and SILENTLY IGNORED
+# (cargo only honours it when the workspace dependency also sets it), so rmcp has
+# always been built WITH default features - and cargo warns that ignoring it will
+# become a hard error. Removing the line keeps the build byte-identical and states
+# the truth; adding it to the workspace entry instead would have quietly dropped
+# features the MCP client is currently built with.
+rmcp = { workspace = true, features = ["client", "transport-child-process"] }
+futures.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+bytes.workspace = true
+url.workspace = true
+# auth / crypto / encoding
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
+base64.workspace = true
+sha2.workspace = true
+rand.workspace = true
+# Encrypts the Keep cookies file (`browser_cookies`). Already in the tree through rustls.
+ring = "0.17"
+# tools / binary analysis
+goblin = "0.8"
+regex.workspace = true
+# tools: glob/grep file walking + pattern matching
+globset.workspace = true
+walkdir.workspace = true
+# plugin/tool install: artifact verification + archive extraction + disk gating
+sysinfo.workspace = true
+ed25519-dalek = "2"
+hex.workspace = true
+zip = "2.4"
+tar = "0.4"
+flate2 = "1.0.17"
+# utility
+anyhow.workspace = true
+thiserror.workspace = true
+log.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+directories.workspace = true
+dirs.workspace = true
+once_cell.workspace = true
+parking_lot = { version = "0.12.1", features = ["serde"] }
+open = "5.3"
+# Agent-drivable browser (the `Browser` tool). A CDP client that drives a headless
+# Chromium-based browser (system Edge on Windows) — navigate, read DOM, click,
+# type, screenshot. `chromiumoxide` pins its CDP protocol (unlike headless_chrome,
+# whose codegen breaks), and points at the installed Edge via chrome_executable.
+# Async; the sync BrowserHandler bridges via a current-thread runtime on the
+# engine's blocking task. UI-framework-free — a separate headless browser process.
+chromiumoxide = { version = "0.7", default-features = false, features = ["tokio-runtime"] }
+# Browser-control bridge host: a WS SERVER the browser EXTENSION dials into
+# (ws://127.0.0.1:8787/extension) so the agent can drive the user's REAL Chrome
+# (their logged-in tabs). Distinct from chromiumoxide, which is our OWN embedded
+# browser. tungstenite 0.23 is already in-tree via chromiumoxide, so this reuses
+# it (no duplicate); `handshake` gives `accept_hdr_async` for Origin + subprotocol
+# (pairing-token) validation during the WS upgrade.
+tokio-tungstenite = { version = "0.23", default-features = false, features = ["handshake"] }
+psl = "2.1.246"
+
+# Test-only: the moved file/glob/grep tool tests build scratch dirs.
+[dev-dependencies]
+tempfile.workspace = true
+# Lets `examples/cn_probe.rs` turn on the engine's own `log::` output
+# (RUST_LOG=info) — the only way to see the RAW tool args a model sent, which is
+# what diagnosing a rejected/mis-parsed tool call actually requires.
+env_logger.workspace = true
+# Test-only: `test_support::ensure_crypto_provider` installs the rustls
+# `aws_lc_rs` provider before a test builds a reqwest client. reqwest is pinned
+# `...-no-provider` (no built-in provider), so without this install such tests
+# panic `No provider set`. rustls is already pulled transitively via reqwest;
+# declared here explicitly (with the `aws_lc_rs` feature) so the path
+# `rustls::crypto::aws_lc_rs` resolves in test code. Matches the workspace pin.
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+
+[target.'cfg(unix)'.dependencies]
+# Process groups / PR_SET_PDEATHSIG for agent-started commands (`agent_job`).
+libc.workspace = true
+
+# Windows-only: the sandbox uses AppContainer + JobObjects for command
+# isolation. Target-gated so cn_core stays cross-platform (the sandbox module
+# is #[cfg(windows)] with non-windows fallbacks).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winreg.workspace = true

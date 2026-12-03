@@ -1,0 +1,47 @@
+[package]
+name = "cn_cli"
+version = "0.1.0"
+edition = "2021"
+description = "CN Security command-line host: run a mission on the core engine."
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "cnsecurity"
+path = "src/main.rs"
+
+[features]
+# CN Security's own build: the Lite app and the cloud service's closed parts.
+# The public build is `--no-default-features`.
+default = []
+cloud = ["cn_web/cloud"]
+
+[dependencies]
+cn_capabilities = { workspace = true }
+cn_core = { workspace = true }
+cn_security = { workspace = true }
+cn_web = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
+log = { workspace = true }
+env_logger = { workspace = true }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+futures-util = { workspace = true }
+# The terminal app's line editing and history.
+libc = { workspace = true }
+rustyline = { version = "17.0.2", default-features = false, features = ["with-file-history"] }
+toml = { version = "0.8", features = ["parse"] }
+url = { workspace = true }
+
+# Saving and restoring the console mode (src/console.rs); the version the line editor uses.
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.60.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+axum = "0.7.9"
+tempfile = { workspace = true }

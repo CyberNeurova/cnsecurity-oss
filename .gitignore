@@ -1,0 +1,13 @@
+/target
+.env
+.env.*
+!.env.example
+config.local.toml
+/dist/
+# cn_web server state (job workspaces, engine files), next to its config file.
+# Anchored: a bare `state/` also hid the UI's source folder ui/src/state/.
+/state/
+/crates/*/state/
+# Test run artifacts that land in crate directories
+findings.jsonl
+bench-results/

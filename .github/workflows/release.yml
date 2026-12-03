@@ -1,0 +1,242 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  SANDBOX_REPO: ghcr.io/${{ github.repository_owner }}/cn-sec-sandbox
+
+jobs:
+  # The app compares its own version with the manifest's: a build whose version
+  # isn't the tag's would keep offering itself the same update.
+  version:
+    name: version matches the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          for c in crates/cn_web crates/cn_cli desktop; do
+            v=$(sed -n 's/^version = "\(.*\)"/\1/p' "$c/Cargo.toml" | head -1)
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "$c is $v, the tag is $GITHUB_REF_NAME"; exit 1; }
+          done
+          # The installer carries the version of its own file.
+          grep -q "\"version\": \"${GITHUB_REF_NAME#v}\"" desktop/tauri.conf.json || { echo "desktop/tauri.conf.json isn't $GITHUB_REF_NAME"; exit 1; }
+
+  # The sandbox image the release runs: one per revision of sandbox/ (the
+  # same hash deploy.sh labels its image with), built only when the registry
+  # doesn't have it yet. The app downloads it on first use.
+  sandbox-rev:
+    name: sandbox revision
+    runs-on: ubuntu-latest
+    outputs:
+      rev: ${{ steps.rev.outputs.rev }}
+      pull: ${{ steps.rev.outputs.pull }}
+      exists: ${{ steps.check.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: rev
+        run: |
+          rev=$(find sandbox -type f ! -name 'Dockerfile.test' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+          repo=$(echo "$SANDBOX_REPO" | tr '[:upper:]' '[:lower:]')
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          echo "pull=$repo:sha-$rev" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: check
+        run: |
+          if docker manifest inspect "${{ steps.rev.outputs.pull }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  sandbox-image:
+    name: sandbox image ${{ matrix.arch }}
+    needs: sandbox-rev
+    if: needs.sandbox-rev.outputs.exists != 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      # Each architecture builds natively (no emulation) and pushes its own tag;
+      # the next job joins them into one multi-arch tag.
+      - uses: docker/build-push-action@v6
+        with:
+          context: sandbox
+          file: sandbox/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: TARGETARCH=${{ matrix.arch }}
+          labels: io.cnsecurity.sandbox=${{ needs.sandbox-rev.outputs.rev }}
+          tags: ${{ needs.sandbox-rev.outputs.pull }}-${{ matrix.arch }}
+          push: true
+          provenance: false
+
+  sandbox-manifest:
+    name: sandbox image (multi-arch)
+    needs: [sandbox-rev, sandbox-image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - run: |
+          pull="${{ needs.sandbox-rev.outputs.pull }}"
+          docker buildx imagetools create -t "$pull" "$pull-amd64" "$pull-arm64"
+          docker buildx imagetools inspect "$pull"
+
+  build:
+    name: build ${{ matrix.archive }}
+    needs: [version, sandbox-rev]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: cnsecurity-linux-x86_64
+          # GitHub retired the macos-13 (Intel) image: Apple-silicon runners
+          # cross-compile the Intel build.
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive: cnsecurity-macos-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: cnsecurity-macos-aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: cnsecurity-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      # keyring (cn_core) reaches the Linux secret store over D-Bus, and its
+      # libdbus-sys build needs the system library.
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      # The web UI is compiled into the binary (crates/cn_web/src/ui_assets.rs).
+      # Without ui/dist the app serves a bare fallback page, so build it first
+      # and refuse to release without it.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the web UI
+        shell: bash
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          test -f ui/dist/index.html || { echo "ui/dist/index.html is missing"; exit 1; }
+      - run: cargo build --release -p cn_cli --locked --target ${{ matrix.target }}
+        env:
+          # CyberNeurova's public key(s) for protected-site approvals (a
+          # repository variable, not a secret). Unset: the build accepts none.
+          CN_APPROVAL_PUBKEYS: ${{ vars.CN_APPROVAL_PUBKEYS }}
+          # The sandbox image this release downloads on first use.
+          CN_SANDBOX_PULL: ${{ needs.sandbox-rev.outputs.pull }}
+          CN_SANDBOX_REV: ${{ needs.sandbox-rev.outputs.rev }}
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/cnsecurity" dist/
+          cp crates/cn_web/config.toml dist/config.toml
+          cp -r crates/cn_web/profiles dist/profiles
+          cp -r sandbox dist/sandbox
+          cp packaging/QUICKSTART.txt dist/
+          cp docs/CONFIG.md docs/CLI.md docs/SANDBOX.md dist/
+          chmod +x dist/cnsecurity
+          tar -C dist -czf "${{ matrix.archive }}.tar.gz" .
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            shasum -a 256 "${{ matrix.archive }}.tar.gz" > "${{ matrix.archive }}.tar.gz.sha256"
+          else
+            sha256sum "${{ matrix.archive }}.tar.gz" > "${{ matrix.archive }}.tar.gz.sha256"
+          fi
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/cnsecurity.exe" dist/
+          Copy-Item crates/cn_web/config.toml dist/config.toml
+          Copy-Item crates/cn_web/profiles dist/profiles -Recurse
+          Copy-Item sandbox dist/sandbox -Recurse
+          Copy-Item packaging/QUICKSTART.txt dist/
+          Copy-Item docs/CONFIG.md, docs/CLI.md, docs/SANDBOX.md dist/
+          Compress-Archive -Path dist/* -DestinationPath "${{ matrix.archive }}.zip"
+          Get-FileHash "${{ matrix.archive }}.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  ${{ matrix.archive }}.zip" } |
+            Out-File "${{ matrix.archive }}.zip.sha256"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.archive }}
+          path: |
+            ${{ matrix.archive }}.tar.gz
+            ${{ matrix.archive }}.tar.gz.sha256
+            ${{ matrix.archive }}.zip
+            ${{ matrix.archive }}.zip.sha256
+          if-no-files-found: error
+
+  desktop:
+    needs: [version, sandbox-rev]
+    uses: ./.github/workflows/desktop.yml
+    with:
+      macos: true
+      sandbox_pull: ${{ needs.sandbox-rev.outputs.pull }}
+      sandbox_rev: ${{ needs.sandbox-rev.outputs.rev }}
+    secrets: inherit
+
+  release:
+    name: attach to release
+    needs: [sandbox-rev, build, desktop, sandbox-manifest]
+    # The image is published (now, or by an earlier release) before the
+    # binaries that download it are.
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/')
+      && needs.build.result == 'success'
+      && needs.desktop.result == 'success'
+      && (needs.sandbox-rev.outputs.exists == 'true' || needs.sandbox-manifest.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: artifacts/*
+          fail_on_unmatched_files: false

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CN Security",
+  "version": "0.1.0",
+  "identifier": "com.cyberneurova.cnsecurity",
+  "build": { "frontendDist": "blank" },
+  "app": { "windows": [], "security": { "csp": "default-src 'self'", "capabilities": [] } },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "deb", "appimage"],
+    "publisher": "CyberNeurova",
+    "category": "DeveloperTool",
+    "shortDescription": "Security testing with an AI agent",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": { "../sandbox": "sandbox" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

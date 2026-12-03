@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build and test on macOS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check-linux:
+    name: build (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # keyring (cn_core) reaches the Linux secret store over D-Bus, and its
+      # libdbus-sys build needs the system library.
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
+  check-windows:
+    name: build (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
+  check-macos:
+    name: build + tests (macos)
+    if: inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+      # Every suite runs, so one run shows all the failures.
+      - run: cargo test -p cn_web -p cn_security -p cn_cli -p cn_capabilities --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test -p cn_core --lib --locked
+        env:
+          CN_HOME: ${{ runner.temp }}/cn-home
+
+  ui:
+    name: web UI (typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci
+      # tsc -b, then vite build: a type error or a broken import fails here.
+      - run: npm --prefix ui run build
+      - run: test -f ui/dist/index.html
+
+  layer-tests:
+    name: host + security layer tests (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # keyring (cn_core) reaches the Linux secret store over D-Bus, and its
+      # libdbus-sys build needs the system library.
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p cn_web --locked
+      - run: cargo test -p cn_security --locked
+      - run: cargo test -p cn_cli --locked
+      - run: cargo test -p cn_capabilities --locked
+      # Engine contracts, run here as well so this job names them.
+      - run: cargo test -p cn_core --test completer_injection --locked
+      - run: cargo test -p cn_core --test tool_policy --locked
+
+  test:
+    name: unit tests (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # keyring (cn_core) reaches the Linux secret store over D-Bus, and its
+      # libdbus-sys build needs the system library.
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p cn_core --lib --locked
+        # `runner` exists only in steps: a job-level `env` can't use it, and
+        # GitHub rejects the whole file.
+        env:
+          CN_HOME: ${{ runner.temp }}/cn-home

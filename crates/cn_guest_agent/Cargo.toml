@@ -1,0 +1,23 @@
+[package]
+name = "cn_guest_agent"
+version = "0.1.0"
+edition = "2021"
+description = "In-VM agent for the Firecracker sandbox tier. Listens on vsock port 52525, executes shell commands, reads/writes files. Compiled into the Firecracker rootfs image."
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# AF_VSOCK sockets (Linux only). libc is in the workspace.
+libc = { workspace = true }
+# base64 for file read/write
+base64 = { workspace = true }
+
+[[bin]]
+name = "cn_guest_agent"
+path = "src/main.rs"
+
+# Release profile settings (strip/lto/etc.) belong in workspace Cargo.toml.
+# See the workspace root for the shared release profile.
